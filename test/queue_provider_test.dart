@@ -38,5 +38,4 @@ void main() {
     expect(manager.clients.first, 'John Doe');
   });
 
-  // ... rest of your tests
 }

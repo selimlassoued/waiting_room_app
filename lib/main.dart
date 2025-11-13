@@ -92,17 +92,22 @@ class WaitingRoomApp extends StatelessWidget {
                           margin: const EdgeInsets.symmetric(vertical: 4),
                           child: ListTile(
                             title: Text(client.name),
-                            subtitle: Text(
-                              client.createdAt.toString().split(' ')[0],
-                              style: const TextStyle(
-                                  fontSize: 12, color: Colors.grey),
-                            ),
-                            trailing: IconButton(
-                              icon: const Icon(Icons.delete, color: Colors.red),
-                              onPressed: () {
-                                context.read<QueueProvider>().removeClient(client.id);
-                              },
-                            ),
+                         subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                client.createdAt.toString().split(' ')[0],
+                                style: const TextStyle(fontSize: 12, color: Colors.grey),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                client.lat == null || client.lng == null
+                                    ? '📍 Location not captured'
+                                    : '📍 ${client.lat!.toStringAsFixed(4)}, ${client.lng!.toStringAsFixed(4)}',
+                                style: const TextStyle(fontSize: 12, color: Colors.blueGrey),
+                              ),
+                            ],
+                          ),
                           ),
                         );
                       },

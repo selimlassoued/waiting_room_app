@@ -1,37 +1,93 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
+import 'package:waiting_room_app/geolocation_service.dart';
 import 'package:waiting_room_app/models/client.dart';
+import 'package:waiting_room_app/local_queue_service.dart';
 
 class QueueProvider extends ChangeNotifier {
-  final List<Client> _clients = [];
+  final SupabaseClient _supabase = Supabase.instance.client;
+  final LocalQueueService _localDb = LocalQueueService();
+  final GeolocationService _geoService;
+
+  List<Client> _clients = [];
   List<Client> get clients => _clients;
 
-  late final SupabaseClient _supabase;
   RealtimeChannel? _channel;
-  
-  QueueProvider.testing(SupabaseClient client) {
-    _supabase = client;
+
+  QueueProvider({GeolocationService? geoService})
+      : _geoService = geoService ?? GeolocationService() {
+    initialize();
   }
 
-  QueueProvider() {
-    _supabase = Supabase.instance.client;
-    _fetchInitialClients();
-    _setupRealtimeSubscription();
+  Future<void> initialize() async {
+    await _loadQueue();
   }
 
-  Future<void> _fetchInitialClients() async {
+  Future<void> _loadQueue() async {
     try {
-      final data = await _supabase.from('clients').select().order('created_at');
+      final localData = await _localDb.getClients();
+      _clients = localData.map((row) => Client.fromMap(row)).toList();
+      notifyListeners();
 
-      _clients
-        ..clear()
-        ..addAll(
-          data.map<Client>((row) => Client.fromMap(row as Map<String, dynamic>)),
-        );
+      await _syncLocalToRemote();
+
+      _setupRealtimeSubscription();
+    } catch (e) {
+      debugPrint('Erreur lors du chargement de la file : $e');
+    }
+  }
+
+  Future<void> _syncLocalToRemote() async {
+    try {
+      final unsynced = await _localDb.getUnsyncedClients();
+      for (final client in unsynced) {
+        try {
+          final remoteClient = Map<String, dynamic>.from(client)
+            ..remove('is_synced');
+
+          await _supabase.from('clients').upsert(remoteClient);
+          await _localDb.markClientAsSynced(client['id'] as String);
+        } catch (e) {
+          debugPrint('Sync failed for ${client['id']}: $e');
+        }
+      }
+
+      final refreshed = await _localDb.getClients();
+      _clients = refreshed.map((row) => Client.fromMap(row)).toList();
       notifyListeners();
     } catch (e) {
-      debugPrint('Error fetching clients: $e');
+      debugPrint('Erreur de synchronisation locale : $e');
+    }
+  }
+
+  Future<bool> addClient(String name) async {
+    if (name.trim().isEmpty) return false;
+
+    try {
+      final position = await _geoService.getCurrentPosition();
+      final newClientMap = {
+        'id': const Uuid().v4(),
+        'name': name.trim(),
+        'lat': position?.latitude,
+        'lng': position?.longitude,
+        'created_at': DateTime.now().toIso8601String(),
+        'is_synced': 0,
+      };
+
+      await _localDb.insertClientLocally(newClientMap);
+
+      final newClient = Client.fromMap(newClientMap);
+      _clients.add(newClient);
+      _clients.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      notifyListeners();
+
+      unawaited(_syncLocalToRemote());
+      return true;
+    } catch (e) {
+      debugPrint('Erreur ajout client localement: $e');
+      return false;
     }
   }
 
@@ -43,10 +99,13 @@ class QueueProvider extends ChangeNotifier {
       schema: 'public',
       table: 'clients',
       callback: (payload) {
-        final newClient = Client.fromMap(payload.newRecord as Map<String, dynamic>);
-        _clients.add(newClient);
-        _clients.sort((a, b) => a.createdAt.compareTo(b.createdAt));
-        notifyListeners();
+        final newClient =
+            Client.fromMap(payload.newRecord);
+        if (!_clients.any((c) => c.id == newClient.id)) {
+          _clients.add(newClient);
+          _clients.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+          notifyListeners();
+        }
       },
     );
 
@@ -64,20 +123,12 @@ class QueueProvider extends ChangeNotifier {
     _channel!.subscribe();
   }
 
-  Future<bool> addClient(String name) async {
-    if (name.trim().isEmpty) return false;
-    try {
-      await _supabase.from('clients').insert({'name': name.trim()});
-      return true;
-    } catch (e) {
-      debugPrint('Failed to add client: $e');
-      return false;
-    }
-  }
-
   Future<bool> removeClient(String id) async {
     try {
       await _supabase.from('clients').delete().match({'id': id});
+      await _localDb.deleteClient(id);
+      _clients.removeWhere((client) => client.id == id);
+      notifyListeners();
       return true;
     } catch (e) {
       debugPrint('Failed to remove client: $e');

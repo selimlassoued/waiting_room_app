@@ -6,6 +6,7 @@ class LocalQueueService {
   static const String tableName = 'local_clients';
   final bool _inMemory;
   LocalQueueService({bool inMemory = false}) : _inMemory = inMemory;
+
   Future<Database> get database async {
     if (_database != null) return _database!;
     _database = await _initDB();
@@ -33,6 +34,7 @@ id TEXT PRIMARY KEY,
 name TEXT NOT NULL,
 lat REAL,
 lng REAL,
+waiting_room_id TEXT,  -- NOUVEAU: Ajout de la clé étrangère de la salle
 created_at TEXT NOT NULL,
 is_synced INTEGER NOT NULL DEFAULT 0
 )
@@ -75,6 +77,7 @@ is_synced INTEGER NOT NULL DEFAULT 0
       _database = null;
     }
   }
+
   Future<void> deleteClient(String id) async {
     final db = await database;
     await db.delete(
@@ -83,5 +86,4 @@ is_synced INTEGER NOT NULL DEFAULT 0
       whereArgs: [id],
     );
   }
-  
 }

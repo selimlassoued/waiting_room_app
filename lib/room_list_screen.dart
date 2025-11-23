@@ -1,8 +1,8 @@
-// lib/room_list_screen.dart
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:waiting_room_app/queue_provider.dart';
-import 'package:waiting_room_app/connectivity_service.dart'; // Import nécessaire pour l'UI
+import 'package:waiting_room_app/connectivity_service.dart';
+import 'package:waiting_room_app/AddClientScreen.dart';
 
 class RoomListScreen extends StatelessWidget {
   const RoomListScreen({super.key});
@@ -15,48 +15,59 @@ class RoomListScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Select a Waiting Room'),
         centerTitle: true,
+        // NOUVEAU: Bouton pour retourner à l'écran d'ajout de client
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () {
+            Navigator.of(context).pushReplacement(
+              MaterialPageRoute(
+                builder: (context) => const AddClientScreen(),
+              ),
+            );
+          },
+        ),
       ),
       body: queueProvider.rooms.isEmpty
           ? const Center(child: CircularProgressIndicator())
           : ListView.builder(
-              itemCount: queueProvider.rooms.length,
-              itemBuilder: (context, index) {
-                final room = queueProvider.rooms[index];
-                final roomId = room['id'] as String? ?? '';
-                final roomName = room['name'] as String? ?? 'Unknown Room';
-                final roomLat = room['latitude'] as double? ?? 0.0;
-                final roomLng = room['longitude'] as double? ?? 0.0;
-                
-                if (roomId.isEmpty) return const SizedBox.shrink();
+        itemCount: queueProvider.rooms.length,
+        itemBuilder: (context, index) {
+          final room = queueProvider.rooms[index];
+          final roomId = room['id'] as String? ?? '';
+          final roomName = room['name'] as String? ?? 'Unknown Room';
+          final roomLat = room['latitude'] as double? ?? 0.0;
+          final roomLng = room['longitude'] as double? ?? 0.0;
 
-                return Card(
-                  margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
-                  elevation: 2,
-                  child: ListTile(
-                    leading: const Icon(Icons.meeting_room, color: Colors.blue),
-                    title: Text(
-                      roomName,
-                      style: const TextStyle(fontWeight: FontWeight.bold),
+          if (roomId.isEmpty) return const SizedBox.shrink();
+
+          return Card(
+            margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+            elevation: 2,
+            child: ListTile(
+              leading: const Icon(Icons.meeting_room, color: Colors.blue),
+              title: Text(
+                roomName,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              subtitle: Text(
+                'Location: ${roomLat.toStringAsFixed(4)}, ${roomLng.toStringAsFixed(4)}',
+              ),
+              trailing: const Icon(Icons.arrow_forward_ios),
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => WaitingRoomScreen(
+                      roomId: roomId,
+                      roomName: roomName,
                     ),
-                    subtitle: Text(
-                      'Location: ${roomLat.toStringAsFixed(4)}, ${roomLng.toStringAsFixed(4)}',
-                    ),
-                    trailing: const Icon(Icons.arrow_forward_ios),
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => WaitingRoomScreen(
-                            roomId: roomId,
-                            roomName: roomName,
-                          ),
-                        ),
-                      );
-                    },
                   ),
                 );
               },
             ),
+          );
+        },
+      ),
       floatingActionButton: FloatingActionButton(
         onPressed: queueProvider.fetchWaitingRooms,
         child: const Icon(Icons.refresh),
@@ -89,6 +100,17 @@ class WaitingRoomScreen extends StatelessWidget {
       appBar: AppBar(
         title: Text('Queue: $roomName'),
         centerTitle: true,
+        // NOUVEAU: Bouton pour retourner à l'écran d'ajout de client
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () {
+            Navigator.of(context).pushReplacement(
+              MaterialPageRoute(
+                builder: (context) => const AddClientScreen(),
+              ),
+            );
+          },
+        ),
       ),
       body: Column(
         children: [
@@ -103,8 +125,8 @@ class WaitingRoomScreen extends StatelessWidget {
                   Icon(Icons.cloud_off, color: Colors.white, size: 16),
                   SizedBox(width: 8),
                   Text(
-                    'Offline Mode - Data will sync when connected.',
-                    style: TextStyle(color: Colors.white)
+                      'Offline Mode - Data will sync when connected.',
+                      style: TextStyle(color: Colors.white)
                   ),
                 ],
               ),
@@ -149,7 +171,7 @@ class WaitingRoomScreen extends StatelessWidget {
                         if (provider.clients.isEmpty) {
                           return const Center(child: Text('No one in queue yet...'));
                         }
-                        return ListView.builder( 
+                        return ListView.builder(
                           itemCount: provider.clients.length,
                           itemBuilder: (context, index) {
                             final client = provider.clients[index];

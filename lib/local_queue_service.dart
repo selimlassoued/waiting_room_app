@@ -5,6 +5,7 @@ class LocalQueueService {
   static Database? _database;
   static const String tableName = 'local_clients';
   final bool _inMemory;
+
   LocalQueueService({bool inMemory = false}) : _inMemory = inMemory;
 
   Future<Database> get database async {
@@ -30,13 +31,13 @@ class LocalQueueService {
   void _onCreate(Database db, int version) async {
     await db.execute('''
 CREATE TABLE $tableName (
-id TEXT PRIMARY KEY,
-name TEXT NOT NULL,
-lat REAL,
-lng REAL,
-waiting_room_id TEXT,  -- NOUVEAU: Ajout de la clé étrangère de la salle
-created_at TEXT NOT NULL,
-is_synced INTEGER NOT NULL DEFAULT 0
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  lat REAL,
+  lng REAL,
+  waiting_room_id TEXT,
+  created_at TEXT NOT NULL,
+  is_synced INTEGER NOT NULL DEFAULT 0
 )
 ''');
   }
@@ -65,6 +66,16 @@ is_synced INTEGER NOT NULL DEFAULT 0
     await db.update(
       tableName,
       {'is_synced': 1},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<void> markClientAsUnsynced(String id) async {
+    final db = await database;
+    await db.update(
+      tableName,
+      {'is_synced': 0},
       where: 'id = ?',
       whereArgs: [id],
     );

@@ -5,9 +5,7 @@ class ConnectivityService extends ChangeNotifier {
   bool _isOnline = false;
   bool get isOnline => _isOnline;
   ConnectivityService() {
-// Initial check
     _checkConnectivity();
-// Subscribe to stream updates
     Connectivity().onConnectivityChanged.listen((ConnectivityResult result) {
       _updateConnectionStatus(result);
     });
@@ -22,7 +20,6 @@ class ConnectivityService extends ChangeNotifier {
     if (_isOnline != newStatus) {
       _isOnline = newStatus;
       notifyListeners();
-// The QueueProvider will listen for this to trigger resync
     }
   }
 }

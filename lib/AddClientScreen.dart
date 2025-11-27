@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:waiting_room_app/queue_provider.dart';
 import 'package:waiting_room_app/room_list_screen.dart';
+import 'package:waiting_room_app/auth_service.dart';
+import 'package:flutter/services.dart';
 
 class AddClientScreen extends StatefulWidget {
   const AddClientScreen({super.key});
@@ -11,19 +13,17 @@ class AddClientScreen extends StatefulWidget {
 }
 
 class _AddClientScreenState extends State<AddClientScreen> {
-  final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController();
   bool _isLoading = false;
   String? _errorMessage;
 
-  @override
-  void dispose() {
-    _nameController.dispose();
-    super.dispose();
-  }
+  Future<void> _addClientAutomatic() async {
+    final authService = context.read<AuthService>();
+    final username = authService.userProfile?.username;
 
-  Future<void> _addClient() async {
-    if (!_formKey.currentState!.validate()) {
+    if (username == null || username.isEmpty) {
+      setState(() {
+        _errorMessage = 'Nom d\'utilisateur introuvable. Veuillez vous reconnecter.';
+      });
       return;
     }
 
@@ -33,13 +33,9 @@ class _AddClientScreenState extends State<AddClientScreen> {
     });
 
     try {
-      // Ajouter le client et récupérer l'ID de la waiting room assignée
-      final roomId = await context.read<QueueProvider>().addClient(
-        _nameController.text.trim(),
-      );
+      final roomId = await context.read<QueueProvider>().addClient(username);
 
       if (roomId != null && mounted) {
-        // Récupérer les détails de la salle
         final queueProvider = context.read<QueueProvider>();
         final room = queueProvider.rooms.firstWhere(
               (r) => r['id'] == roomId,
@@ -48,12 +44,16 @@ class _AddClientScreenState extends State<AddClientScreen> {
 
         final roomName = room['name'] as String? ?? 'Waiting Room';
 
-        // Naviguer automatiquement vers la waiting room
-        Navigator.of(context).pushReplacement(
+        setState(() {
+          _isLoading = false;
+        });
+
+        Navigator.of(context).push(
           MaterialPageRoute(
             builder: (context) => WaitingRoomScreen(
               roomId: roomId,
               roomName: roomName,
+              userAlreadyJoined: true, // ✅ MODIFICATION ICI
             ),
           ),
         );
@@ -74,31 +74,39 @@ class _AddClientScreenState extends State<AddClientScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Ajouter un Client'),
-        centerTitle: true,
-        elevation: 0,
-        // ✅ NOUVEAU: Bouton pour voir toutes les salles
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.list),
-            tooltip: 'Voir toutes les salles',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => const RoomListScreen(),
-                ),
-              );
-            },
-          ),
-        ],
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16.0),
-        child: Form(
-          key: _formKey,
+    final authService = context.watch<AuthService>();
+    final username = authService.userProfile?.username ?? 'Unknown';
+
+    return WillPopScope(
+      onWillPop: () async {
+        setState(() {
+          _isLoading = false;
+        });
+        return true;
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Rejoindre une file d\'attente'),
+          centerTitle: true,
+          elevation: 0,
+          actions: [
+            Padding(
+              padding: const EdgeInsets.all(8.0),
+              child: Chip(
+                label: Text(authService.userProfile?.role ?? 'client'),
+                avatar: const Icon(Icons.person, size: 16),
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.logout),
+              onPressed: () async {
+                await authService.signOut();
+              },
+            ),
+          ],
+        ),
+        body: SingleChildScrollView(
+          padding: const EdgeInsets.all(16.0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -114,40 +122,92 @@ class _AddClientScreenState extends State<AddClientScreen> {
               const SizedBox(height: 40),
               // Titre
               Text(
-                'Inscription à la liste d''attente',
+                'Rejoindre la file d\'attente la plus proche',
                 style: Theme.of(context).textTheme.headlineSmall,
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 40),
-              // Champ nom
-              TextFormField(
-                controller: _nameController,
-                decoration: InputDecoration(
-                  labelText: 'Nom complet',
-                  hintText: 'Entrez votre nom',
-                  prefixIcon: const Icon(Icons.person),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    borderSide: const BorderSide(color: Colors.grey),
-                  ),
+              const SizedBox(height: 16),
+              Text(
+                'Nous utiliserons votre localisation pour vous diriger automatiquement',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: Colors.grey,
                 ),
-                validator: (value) {
-                  if (value == null || value.trim().isEmpty) {
-                    return 'Veuillez entrer votre nom';
-                  }
-                  if (value.trim().length < 2) {
-                    return 'Le nom doit contenir au moins 2 caractères';
-                  }
-                  return null;
-                },
-                enabled: !_isLoading,
+                textAlign: TextAlign.center,
               ),
+              const SizedBox(height: 40),
+
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: Colors.blue.shade50,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.blue.shade200, width: 2),
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 30,
+                          backgroundColor: Colors.blue.shade100,
+                          child: Icon(
+                            Icons.person,
+                            size: 32,
+                            color: Colors.blue.shade700,
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Vous allez vous inscrire en tant que:',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: Colors.grey,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                username,
+                                style: const TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    const Divider(),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Icon(Icons.location_on,
+                            size: 20,
+                            color: Colors.blue.shade700),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Votre position GPS sera utilisée pour trouver la salle la plus proche',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.blue.shade700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+
               const SizedBox(height: 30),
-              // Message d'erreur
-              if (_errorMessage != null)
+
+              if (_errorMessage != null) ...[
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
@@ -168,60 +228,59 @@ class _AddClientScreenState extends State<AddClientScreen> {
                     ],
                   ),
                 ),
-              if (_errorMessage != null) const SizedBox(height: 20),
-              // Bouton ajouter
+                const SizedBox(height: 20),
+              ],
+
               ElevatedButton.icon(
-                onPressed: _isLoading ? null : _addClient,
+                onPressed: _isLoading ? null : _addClientAutomatic,
                 icon: _isLoading
                     ? const SizedBox(
                   height: 20,
                   width: 20,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    valueColor:
-                    AlwaysStoppedAnimation<Color>(Colors.white),
+                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
                   ),
                 )
-                    : const Icon(Icons.add),
-                label: Text(_isLoading
-                    ? 'Veuillez patienter...'
-                    : 'Ajouter et Continuer'),
+                    : const Icon(Icons.near_me),
+                label: Text(
+                  _isLoading
+                      ? 'Recherche en cours...'
+                      : 'Trouver la salle la plus proche',
+                ),
                 style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  padding: const EdgeInsets.symmetric(vertical: 16),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
-              // Info
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.blue.shade50,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.blue.shade300),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.info_outline, color: Colors.blue.shade700),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Votre localisation sera utilisée pour vous diriger vers la waiting room la plus proche.',
-                        style: TextStyle(
-                          color: Colors.blue.shade700,
-                          fontSize: 12,
-                        ),
+
+              const SizedBox(height: 20),
+
+              Row(
+                children: [
+                  Expanded(child: Divider(color: Colors.grey.shade400)),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Text(
+                      'OU',
+                      style: TextStyle(
+                        color: Colors.grey.shade600,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                  Expanded(child: Divider(color: Colors.grey.shade400)),
+                ],
               ),
+
               const SizedBox(height: 20),
-              // ✅ NOUVEAU: Bouton pour voir toutes les salles
+
               OutlinedButton.icon(
-                onPressed: () {
+                onPressed: _isLoading
+                    ? null
+                    : () {
                   Navigator.push(
                     context,
                     MaterialPageRoute(
@@ -229,13 +288,41 @@ class _AddClientScreenState extends State<AddClientScreen> {
                     ),
                   );
                 },
-                icon: const Icon(Icons.store),
-                label: const Text('Voir toutes les salles d\'attente'),
+                icon: const Icon(Icons.list),
+                label: const Text('Choisir manuellement une salle'),
                 style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  padding: const EdgeInsets.symmetric(vertical: 16),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),
+                ),
+              ),
+
+              const SizedBox(height: 20),
+
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade100,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.info_outline,
+                        color: Colors.grey.shade700,
+                        size: 20),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Astuce: Si la salle automatique ne vous convient pas, vous pouvez choisir manuellement parmi toutes les salles disponibles.',
+                        style: TextStyle(
+                          color: Colors.grey.shade700,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],

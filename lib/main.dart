@@ -4,10 +4,12 @@ import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:waiting_room_app/queue_provider.dart';
 import 'package:logger/logger.dart';
-// NOUVEAU: Import du service de connectivité
 import 'package:waiting_room_app/connectivity_service.dart';
-// MODIFICATION: Import de l'écran d'ajout de client au lieu de room_list_screen
+import 'package:waiting_room_app/auth_service.dart';
+import 'package:waiting_room_app/AuthScreen.dart';
 import 'package:waiting_room_app/AddClientScreen.dart';
+import 'package:waiting_room_app/admin_dashboard_screen.dart';
+import 'package:waiting_room_app/agent_room_manager_screen.dart';
 
 final logger = Logger();
 
@@ -21,18 +23,12 @@ void main() async {
     anonKey: dotenv.env['SUPABASE_ANON_KEY']!,
   );
 
-  try {
-    final session = await Supabase.instance.client.auth.signInAnonymously();
-    logger.i('Signed in anonymously as user: ${session.user?.id}');
-  } catch (e) {
-    logger.e('Failed to sign in', error: e);
-  }
-
   final connectivityService = ConnectivityService();
 
   runApp(
     MultiProvider(
       providers: [
+        ChangeNotifierProvider(create: (_) => AuthService()),
         ChangeNotifierProvider.value(value: connectivityService),
         ChangeNotifierProvider(
           create: (context) => QueueProvider(
@@ -51,25 +47,110 @@ class WaitingRoomApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Waiting Room',
+      title: 'Secure Waiting Room',
       theme: ThemeData(primarySwatch: Colors.blue),
-      // MODIFICATION: La première page est maintenant AddClientScreen
-      // Le flux automatique: AddClientScreen → WaitingRoomScreen
-      home: const AddClientScreenWrapper(),
+      home: const AuthGate(),
     );
   }
 }
 
-// Wrapper pour charger les waiting rooms au démarrage
-class AddClientScreenWrapper extends StatelessWidget {
-  const AddClientScreenWrapper({super.key});
+class AuthGate extends StatelessWidget {
+  const AuthGate({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final queueProvider = context.watch<QueueProvider>();
+    final authService = context.watch<AuthService>();
 
-    // Attendre que les waiting rooms soient chargées
-    if (queueProvider.rooms.isEmpty) {
+    logger.d('🚪 AuthGate: isInitialized=${authService.isInitialized}, '
+        'isAuthenticated=${authService.isAuthenticated}, '
+        'hasProfile=${authService.userProfile != null}');
+
+    if (!authService.isInitialized) {
+      logger.d('🚪 AuthGate: Waiting for initialization...');
+      return const Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              CircularProgressIndicator(),
+              SizedBox(height: 16),
+              Text('Initializing...'),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (!authService.isAuthenticated) {
+      logger.d('🚪 AuthGate: Not authenticated, showing AuthScreen');
+      return const AuthScreen();
+    }
+
+    if (authService.userProfile == null) {
+      logger.d('🚪 AuthGate: Authenticated but no profile, loading...');
+      return const Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              CircularProgressIndicator(),
+              SizedBox(height: 16),
+              Text('Loading profile...'),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final profile = authService.userProfile!;
+    logger.d('🚪 AuthGate: Routing to ${profile.role} screen');
+
+    if (profile.isAdmin) {
+      return const AdminDashboardScreen();
+    } else if (profile.isAgent) {
+      return const AgentRoomManagerScreen();
+    } else {
+      return const AddClientScreenWrapper();
+    }
+  }
+}
+
+class AddClientScreenWrapper extends StatefulWidget {
+  const AddClientScreenWrapper({super.key});
+
+  @override
+  State<AddClientScreenWrapper> createState() => _AddClientScreenWrapperState();
+}
+
+class _AddClientScreenWrapperState extends State<AddClientScreenWrapper> {
+  bool _isLoading = true;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRooms();
+  }
+
+  Future<void> _loadRooms() async {
+    try {
+      await context.read<QueueProvider>().fetchWaitingRooms();
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'Failed to load waiting rooms: $e';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isLoading) {
       return Scaffold(
         appBar: AppBar(
           title: const Text('Waiting Room'),
@@ -77,6 +158,36 @@ class AddClientScreenWrapper extends StatelessWidget {
         ),
         body: const Center(
           child: CircularProgressIndicator(),
+        ),
+      );
+    }
+
+    if (_errorMessage != null) {
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('Error'),
+          centerTitle: true,
+        ),
+        body: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.error_outline, size: 64, color: Colors.red),
+              const SizedBox(height: 16),
+              Text(_errorMessage!),
+              const SizedBox(height: 16),
+              ElevatedButton(
+                onPressed: () {
+                  setState(() {
+                    _isLoading = true;
+                    _errorMessage = null;
+                  });
+                  _loadRooms();
+                },
+                child: const Text('Retry'),
+              ),
+            ],
+          ),
         ),
       );
     }
